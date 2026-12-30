@@ -1,137 +1,108 @@
 
-from fastapi import FastAPI, HTTPException
+from typing import Optional
+
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.prediction.predictor import SpamPredictor
 
 
-app = FastAPI(
-    title="SpamMailQora AI API",
-    description="Email spam detection API",
-    version="1.0.0"
-)
+router = APIRouter()
 
-predictor = None
+# Load the predictor only when an endpoint needs it.
+# This allows the health endpoint to respond even if the model file is missing.
+_predictor = None
 
 
 class EmailRequest(BaseModel):
+    """Input schema for email classification."""
 
-    email: str = Field(
-        ...,
-        min_length=1,
+    email: Optional[str] = Field(
+        default=None,
         max_length=50000,
-        description="Email content to classify"
+        description="Complete email text (legacy input format).",
+    )
+
+    subject: Optional[str] = Field(
+        default=None,
+        max_length=50000,
+        description="Email subject.",
+    )
+
+    body: Optional[str] = Field(
+        default=None,
+        max_length=50000,
+        description="Email body.",
     )
 
 
-@app.on_event("startup")
-def load_prediction_model():
+def get_predictor() -> SpamPredictor:
+    """Load and reuse the trained prediction service."""
 
-    global predictor
+    global _predictor
 
-    try:
-        predictor = SpamPredictor()
+    if _predictor is None:
+        try:
+            _predictor = SpamPredictor()
+        except (FileNotFoundError, ValueError) as error:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Prediction model is unavailable: {error}",
+            ) from error
 
-    except Exception as error:
-        print(f"Model initialization failed: {error}")
-
-
-@app.get("/")
-def home():
-
-    return {
-        "project": "SpamMailQora AI",
-        "status": "running",
-        "message": "Email spam detection API"
-    }
+    return _predictor
 
 
-@app.get("/health")
-def health():
+@router.get("/health", tags=["System"])
+def health_check():
+    """Check whether the API is running and whether the model is loaded."""
 
     return {
         "status": "healthy",
-        "model_loaded": predictor is not None
+        "service": "SpamMailQoraAI",
+        "model_loaded": _predictor is not None,
     }
 
 
-@app.post("/predict")
+@router.post("/predict", tags=["Prediction"])
 def predict_email(request: EmailRequest):
+    """
+    Classify an email using the existing trained ML model.
 
-    if predictor is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Model unavailable. Train the model first."
-        )
+    Supports either:
+    - subject + body
+    - email (legacy format)
+    """
 
-    try:
-        result = predictor.predict(request.email)
+    # Validate which input format was supplied.
+    if request.email is not None:
+        if request.subject is not None or request.body is not None:
+            raise HTTPException(
+                status_code=422,
+                detail="Send either 'email' or 'subject'/'body', not both.",
+            )
 
-        return {
-            "success": True,
-            "result": result
-        }
+        if not request.email.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Email text cannot be empty.",
+            )
 
-    except (ValueError, TypeError) as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error)
-        )
+    else:
+        subject = request.subject or ""
+        body = request.body or ""
 
-    except Exception as error:
-        raise HTTPException(
-            status_code=500,
-            detail="Internal prediction error."
-        ) from error
+        if not subject.strip() and not body.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Provide a non-empty email subject or body.",
+            )
 
+    predictor = get_predictor()
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-from typing import Optional
-
-from app.prediction.predictor import SpamPredictor
-
-
-app = FastAPI(
-    title="SpamMailQoraAI API",
-    description="Intelligent email spam detection API",
-    version="4.0.0",
-)
-
-predictor = SpamPredictor()
-
-
-class EmailRequest(BaseModel):
-    email: Optional[str] = Field(default=None, max_length=50000)
-    subject: Optional[str] = Field(default=None, max_length=50000)
-    body: Optional[str] = Field(default=None, max_length=50000)
-
-
-@app.get("/")
-def home():
-    return {
-        "message": "Welcome to SpamMailQoraAI",
-        "version": "4.0.0",
-        "status": "running",
-    }
-
-
-@app.get("/health")
-def health():
-    return {"status": "healthy"}
-
-
-@app.post("/predict")
-def predict_email(request: EmailRequest):
     try:
         if request.email is not None:
-            if request.subject is not None or request.body is not None:
-                raise ValueError(
-                    "Send either email or subject/body, not both."
-                )
-
             result = predictor.predict(request.email)
-
         else:
             result = predictor.predict(
                 subject=request.subject,
@@ -140,14 +111,55 @@ def predict_email(request: EmailRequest):
 
         return {
             "success": True,
-            "result": result,
+            "result": {
+                "prediction": result["prediction"],
+                "is_spam": result["is_spam"],
+                "spam_probability": result["spam_probability"],
+                "confidence": result["confidence"],
+                "model": result.get("model", "Trained model"),
+            },
         }
 
     except ValueError as error:
-        raise HTTPException(status_code=422, detail=str(error))
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
 
-    except Exception as error:
+    except (RuntimeError, OSError) as error:
         raise HTTPException(
             status_code=500,
-            detail=f"Prediction failed: {error}",
-        )
+            detail="The prediction could not be completed.",
+        ) from error
+
+
+@router.get("/model-info", tags=["Model"])
+def model_info():
+    """Return information about the currently loaded ML model."""
+
+    predictor = get_predictor()
+
+    model = predictor.model
+    vectorizer = predictor.vectorizer
+
+    classes = [
+        str(label) for label in getattr(model, "classes_", [])
+    ]
+
+    feature_count = getattr(vectorizer, "max_features", None)
+
+    if feature_count is None:
+        vocabulary = getattr(vectorizer, "vocabulary_", None)
+        if vocabulary is not None:
+            feature_count = len(vocabulary)
+
+    return {
+        "model_name": predictor.model_name,
+        "model_type": type(model).__name__,
+        "vectorizer_type": type(vectorizer).__name__,
+        "classes": classes,
+        "feature_count": feature_count,
+        "probability_supported": callable(
+            getattr(model, "predict_proba", None)
+        ),
+    }

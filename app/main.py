@@ -1,33 +1,39 @@
 
-from app.ml_model.spam_classifier import train_model
+from fastapi import FastAPI
+
+from app.api.routes import router
 
 
-def main():
+app = FastAPI(
+    title="SpamMailQoraAI",
+    description="""
+    # Intelligent Email Spam Detection API
 
-    print("=" * 50)
-    print("       SpamMailQora AI")
-    print("       Phase 1 - Foundation")
-    print("=" * 50)
+    SpamMailQoraAI uses a trained machine learning model to classify
+    email messages as Spam or Not Spam.
 
-    try:
+    ## Features
+    - Subject and body email input
+    - Spam probability
+    - Classification confidence
+    - Model information
+    - Health monitoring
+    """,
+    version="5.0.0",
+    contact={
+        "name": "SpamMailQoraAI",
+    },
+)
 
-        train_model()
-
-        print("\nTraining completed successfully!")
-
-        print(
-            "\nYou can now start the API using:"
-        )
-
-        print(
-            "uvicorn app.api.routes:app --reload"
-        )
-
-    except Exception as error:
-
-        print("\nApplication error:")
-        print(error)
+# Register prediction and system endpoints.
+app.include_router(router)
 
 
-if __name__ == "__main__":
-    main()
+@app.get("/", tags=["System"])
+def home():
+    return {
+        "message": "Welcome to SpamMailQoraAI",
+        "version": "5.0.0",
+        "documentation": "/docs",
+        "health": "/health",
+    }
