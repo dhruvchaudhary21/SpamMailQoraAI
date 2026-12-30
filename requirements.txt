@@ -23,3 +23,13 @@ pandas
 numpy
 scipy
 joblib
+fastapi
+uvicorn[standard]
+pydantic
+streamlit
+requests
+scikit-learn
+pandas
+numpy
+scipy
+joblib
