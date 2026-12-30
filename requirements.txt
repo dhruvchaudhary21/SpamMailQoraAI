@@ -1,35 +1,21 @@
+
+# Data processing
 pandas>=2.2.3
+numpy>=2.0.0
+scipy>=1.13.0
+
+# Machine Learning
 scikit-learn>=1.6.1
 joblib>=1.4.2
+
+# Backend API
 fastapi>=0.115.0
 uvicorn[standard]>=0.34.0
+pydantic>=2.10.0
+
+# Frontend Dashboard
 streamlit>=1.42.0
 requests>=2.32.0
 
-pandas>=2.2.3
-scikit-learn>=1.6.1
-joblib>=1.4.2
-fastapi>=0.115.0
-uvicorn[standard]>=0.34.0
-streamlit>=1.42.0
-requests>=2.32.0
-scipy>=1.13.0
+# Testing
 pytest>=8.3.0
-fastapi
-uvicorn[standard]
-pydantic
-scikit-learn
-pandas
-numpy
-scipy
-joblib
-fastapi
-uvicorn[standard]
-pydantic
-streamlit
-requests
-scikit-learn
-pandas
-numpy
-scipy
-joblib
