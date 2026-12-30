@@ -1,0 +1,29 @@
+
+venv/
+__pycache__/
+*.py[cod]
+
+.pytest_cache/
+.coverage
+
+.env
+.vscode/
+
+models/*.joblib
+
+.DS_Store
+
+# Existing entries
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.vscode/
+*.joblib
+.DS_Store
+
+# Phase 2
+data/raw/*.zip
+data/processed/*.npz
+data/processed/*.csv
